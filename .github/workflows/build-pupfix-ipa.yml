@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ORIGINAL_IPA: rpcs3-original-v0.12.ipa
-      FIXED_IPA: RPCS3-ios-arm64-armv8.4-a-pupfix-2-unsigned.ipa
-      RELEASE_TAG: v0.12-pupfix-2
+      FIXED_IPA: RPCS3-ios-pupfix3-unsigned.ipa
+      RELEASE_TAG: v0.12-pupfix-3
 
     steps:
       - name: Check out workflow
@@ -32,19 +32,34 @@ jobs:
           echo "Original IPA: $(stat -c%s "$ORIGINAL_IPA") bytes"
           sha256sum "$ORIGINAL_IPA"
 
-      - name: Patch firmware PUP picker and clean IPA for signing
+      - name: Patch firmware PUP picker, remove AppleDouble files, and repack
         run: |
           set -euo pipefail
-          python3 .github/scripts/patch-pup-picker.py "$ORIGINAL_IPA" "$FIXED_IPA"
-          python3 .github/scripts/patch-pup-picker.py --verify "$FIXED_IPA"
+          if ! command -v zip >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y zip
+          fi
+          rm -rf build
+          mkdir -p build/extracted
+          unzip -q "$ORIGINAL_IPA" -d build/extracted
+          python3 .github/scripts/patch-pup-picker.py \
+            --patch-binary build/extracted/Payload/RPCS3.app/RPCS3
+          find build/extracted -name '._*' -exec rm -rf {} +
+          find build/extracted -name '.DS_Store' -delete
+          find build/extracted -type d -name '__MACOSX' -prune -exec rm -rf {} +
+          (
+            cd build/extracted
+            zip -q -r -y "../../$FIXED_IPA" Payload
+          )
+          python3 .github/scripts/patch-pup-picker.py --verify-ipa "$FIXED_IPA"
           echo "Fixed IPA: $(stat -c%s "$FIXED_IPA") bytes"
           sha256sum "$FIXED_IPA"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpcs3-ios-pupfix-2-unsigned
-          path: RPCS3-ios-arm64-armv8.4-a-pupfix-2-unsigned.ipa
+          name: rpcs3-ios-pupfix3-unsigned
+          path: RPCS3-ios-pupfix3-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -54,15 +69,16 @@ jobs:
         run: |
           set -euo pipefail
           NOTES=$(cat <<'EOF'
-          Patched official RPCS3 iOS v0.12 (armv8.4-a) unsigned IPA.
+          Patched official RPCS3 iOS v0.12 (armv8.4-a) unsigned IPA, repacked with the standard `zip` tool.
 
           Fixes:
           - The firmware picker now uses the static `UTType.data` fallback. `PS3UPDAT.PUP` is no longer greyed out.
-          - Removed all macOS AppleDouble `._*` files and stale `_CodeSignature` folders. This fixes the signing error for `Frameworks/._libRPCS3Core.dylib`.
+          - Removed all macOS AppleDouble `._*` files. This fixes the signing error for `Frameworks/._libRPCS3Core.dylib`.
+          - The archive keeps the original app layout and simple filename for Feather import.
 
-          If you use LiveContainer: long-press RPCS3, open Settings, and enable **Fix File Picker**.
+          If Feather cannot add the file from Files: use **+ > Import from URL** with this release asset link. Or copy the IPA into the Feather folder in the Files app, then import it from there.
 
-          The official iOS frontend source is not public, so this workflow downloads the official v0.12 IPA, applies the binary patch, and repacks it. Sign the IPA with your usual tool before installing.
+          Sign the IPA with your usual tool before installing.
           EOF
           )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -70,6 +86,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$FIXED_IPA" \
               --target "$GITHUB_SHA" \
-              --title "RPCS3 iOS v0.12 - PUP picker fix 2" \
+              --title "RPCS3 iOS v0.12 - PUP picker fix 3" \
               --notes "$NOTES"
           fi
