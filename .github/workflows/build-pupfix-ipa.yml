@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ORIGINAL_IPA: rpcs3-original-v0.12.ipa
-      FIXED_IPA: RPCS3-ios-arm64-armv8.4-a-pupfix-unsigned.ipa
-      RELEASE_TAG: v0.12-pupfix-1
+      FIXED_IPA: RPCS3-ios-arm64-armv8.4-a-pupfix-2-unsigned.ipa
+      RELEASE_TAG: v0.12-pupfix-2
 
     steps:
       - name: Check out workflow
@@ -32,7 +32,7 @@ jobs:
           echo "Original IPA: $(stat -c%s "$ORIGINAL_IPA") bytes"
           sha256sum "$ORIGINAL_IPA"
 
-      - name: Patch firmware PUP picker allowed type
+      - name: Patch firmware PUP picker and clean IPA for signing
         run: |
           set -euo pipefail
           python3 .github/scripts/patch-pup-picker.py "$ORIGINAL_IPA" "$FIXED_IPA"
@@ -43,8 +43,8 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpcs3-ios-pupfix-unsigned
-          path: RPCS3-ios-arm64-armv8.4-a-pupfix-unsigned.ipa
+          name: rpcs3-ios-pupfix-2-unsigned
+          path: RPCS3-ios-arm64-armv8.4-a-pupfix-2-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -56,7 +56,11 @@ jobs:
           NOTES=$(cat <<'EOF'
           Patched official RPCS3 iOS v0.12 (armv8.4-a) unsigned IPA.
 
-          Fix: the setup firmware picker now accepts regular data files instead of a dynamic `.pup` type, so PS3UPDAT.PUP can be selected.
+          Fixes:
+          - The firmware picker now uses the static `UTType.data` fallback. `PS3UPDAT.PUP` is no longer greyed out.
+          - Removed all macOS AppleDouble `._*` files and stale `_CodeSignature` folders. This fixes the signing error for `Frameworks/._libRPCS3Core.dylib`.
+
+          If you use LiveContainer: long-press RPCS3, open Settings, and enable **Fix File Picker**.
 
           The official iOS frontend source is not public, so this workflow downloads the official v0.12 IPA, applies the binary patch, and repacks it. Sign the IPA with your usual tool before installing.
           EOF
@@ -66,6 +70,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$FIXED_IPA" \
               --target "$GITHUB_SHA" \
-              --title "RPCS3 iOS v0.12 - PUP picker fix" \
+              --title "RPCS3 iOS v0.12 - PUP picker fix 2" \
               --notes "$NOTES"
           fi
