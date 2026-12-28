@@ -1,0 +1,71 @@
+name: Build PUP-picker-fixed RPCS3 iOS IPA
+
+on:
+  push:
+    branches:
+      - ios-port
+    paths:
+      - '.github/workflows/build-pupfix-ipa.yml'
+      - '.github/scripts/patch-pup-picker.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ORIGINAL_IPA: rpcs3-original-v0.12.ipa
+      FIXED_IPA: RPCS3-ios-arm64-armv8.4-a-pupfix-unsigned.ipa
+      RELEASE_TAG: v0.12-pupfix-1
+
+    steps:
+      - name: Check out workflow
+        uses: actions/checkout@v4
+
+      - name: Download official RPCS3 iOS v0.12 unsigned IPA
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 5 -o "$ORIGINAL_IPA" \
+            "https://github.com/XITRIX/RPCS3-iOS-Releases/releases/download/v0.12/RPCS3-ios-arm64-armv8.4-a-unsigned.ipa"
+          echo "Original IPA: $(stat -c%s "$ORIGINAL_IPA") bytes"
+          sha256sum "$ORIGINAL_IPA"
+
+      - name: Patch firmware PUP picker allowed type
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch-pup-picker.py "$ORIGINAL_IPA" "$FIXED_IPA"
+          python3 .github/scripts/patch-pup-picker.py --verify "$FIXED_IPA"
+          echo "Fixed IPA: $(stat -c%s "$FIXED_IPA") bytes"
+          sha256sum "$FIXED_IPA"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpcs3-ios-pupfix-unsigned
+          path: RPCS3-ios-arm64-armv8.4-a-pupfix-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release with IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<'EOF'
+          Patched official RPCS3 iOS v0.12 (armv8.4-a) unsigned IPA.
+
+          Fix: the setup firmware picker now accepts regular data files instead of a dynamic `.pup` type, so PS3UPDAT.PUP can be selected.
+
+          The official iOS frontend source is not public, so this workflow downloads the official v0.12 IPA, applies the binary patch, and repacks it. Sign the IPA with your usual tool before installing.
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$FIXED_IPA" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$FIXED_IPA" \
+              --target "$GITHUB_SHA" \
+              --title "RPCS3 iOS v0.12 - PUP picker fix" \
+              --notes "$NOTES"
+          fi
