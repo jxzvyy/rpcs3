@@ -1,4 +1,4 @@
-name: Build PUP-picker-fixed RPCS3 iOS IPA
+name: Build fixed RPCS3 iOS IPA
 
 on:
   push:
@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ORIGINAL_IPA: rpcs3-original-v0.12.ipa
-      FIXED_IPA: RPCS3-ios-pupfix3-unsigned.ipa
-      RELEASE_TAG: v0.12-pupfix-3
+      FIXED_IPA: RPCS3-ios-pupfix4-unsigned.ipa
+      RELEASE_TAG: v0.12-pupfix-4
 
     steps:
       - name: Check out workflow
@@ -32,7 +32,7 @@ jobs:
           echo "Original IPA: $(stat -c%s "$ORIGINAL_IPA") bytes"
           sha256sum "$ORIGINAL_IPA"
 
-      - name: Patch firmware PUP picker, remove AppleDouble files, and repack
+      - name: Patch PUP picker and startup memory gate, remove AppleDouble files, and repack
         run: |
           set -euo pipefail
           if ! command -v zip >/dev/null 2>&1; then
@@ -58,8 +58,8 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpcs3-ios-pupfix3-unsigned
-          path: RPCS3-ios-pupfix3-unsigned.ipa
+          name: rpcs3-ios-pupfix4-unsigned
+          path: RPCS3-ios-pupfix4-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -72,6 +72,7 @@ jobs:
           Patched official RPCS3 iOS v0.12 (armv8.4-a) unsigned IPA, repacked with the standard `zip` tool.
 
           Fixes:
+          - The startup check that requires the `Increased Memory Limit` entitlement is bypassed. The app starts on profiles that do not allow this restricted entitlement. iOS still enforces the real memory limit, so large games can be closed when memory runs low.
           - The firmware picker now uses the static `UTType.data` fallback. `PS3UPDAT.PUP` is no longer greyed out.
           - Removed all macOS AppleDouble `._*` files. This fixes the signing error for `Frameworks/._libRPCS3Core.dylib`.
           - The archive keeps the original app layout and simple filename for Feather import.
@@ -86,6 +87,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$FIXED_IPA" \
               --target "$GITHUB_SHA" \
-              --title "RPCS3 iOS v0.12 - PUP picker fix 3" \
+              --title "RPCS3 iOS v0.12 - PUP picker + startup fix 4" \
               --notes "$NOTES"
           fi
