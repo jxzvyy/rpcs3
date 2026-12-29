@@ -17,8 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ORIGINAL_IPA: rpcs3-original-v0.12.ipa
-      FIXED_IPA: RPCS3-ios-pupfix4-unsigned.ipa
-      RELEASE_TAG: v0.12-pupfix-4
+      FIXED_IPA: RPCS3-ios-pupfix5-unsigned.ipa
+      RELEASE_TAG: v0.12-pupfix-5
+      PICKER_FIX_URL: https://github.com/huami1314/FileImportFix/releases/download/v1.0.0/FileImportFix.dylib
+      PICKER_FIX_SHA256: af8079044d214f6cb364d643a121bd6004341f8b1e100ed52dd7df5afb6fcb53
 
     steps:
       - name: Check out workflow
@@ -32,7 +34,14 @@ jobs:
           echo "Original IPA: $(stat -c%s "$ORIGINAL_IPA") bytes"
           sha256sum "$ORIGINAL_IPA"
 
-      - name: Patch PUP picker and startup memory gate, remove AppleDouble files, and repack
+      - name: Download FileImportFix (document picker copy-mode fix)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 5 -o FileImportFix.dylib "$PICKER_FIX_URL"
+          echo "$PICKER_FIX_SHA256  FileImportFix.dylib" | sha256sum -c -
+          echo "FileImportFix.dylib: $(stat -c%s FileImportFix.dylib) bytes"
+
+      - name: Patch PUP picker, startup memory gate and file picker, remove AppleDouble files, and repack
         run: |
           set -euo pipefail
           if ! command -v zip >/dev/null 2>&1; then
@@ -43,7 +52,8 @@ jobs:
           mkdir -p build/extracted
           unzip -q "$ORIGINAL_IPA" -d build/extracted
           python3 .github/scripts/patch-pup-picker.py \
-            --patch-binary build/extracted/Payload/RPCS3.app/RPCS3
+            --patch-binary build/extracted/Payload/RPCS3.app/RPCS3 \
+            --picker-fix FileImportFix.dylib
           find build/extracted -name '._*' -exec rm -rf {} +
           find build/extracted -name '.DS_Store' -delete
           find build/extracted -type d -name '__MACOSX' -prune -exec rm -rf {} +
@@ -58,8 +68,8 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpcs3-ios-pupfix4-unsigned
-          path: RPCS3-ios-pupfix4-unsigned.ipa
+          name: rpcs3-ios-pupfix5-unsigned
+          path: RPCS3-ios-pupfix5-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -74,6 +84,7 @@ jobs:
           Fixes:
           - The startup check that requires the `Increased Memory Limit` entitlement is bypassed. The app starts on profiles that do not allow this restricted entitlement. iOS still enforces the real memory limit, so large games can be closed when memory runs low.
           - The firmware picker now uses the static `UTType.data` fallback. `PS3UPDAT.PUP` is no longer greyed out.
+          - Added FileImportFix (MIT) to the app. It makes the iOS Files picker copy the selected file instead of using open-in-place mode. Open-in-place selection does nothing on apps signed with Feather and other personal certificates, which is why tapping `PS3UPDAT.PUP` did nothing.
           - Removed all macOS AppleDouble `._*` files. This fixes the signing error for `Frameworks/._libRPCS3Core.dylib`.
           - The archive keeps the original app layout and simple filename for Feather import.
 
@@ -87,6 +98,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$FIXED_IPA" \
               --target "$GITHUB_SHA" \
-              --title "RPCS3 iOS v0.12 - PUP picker + startup fix 4" \
+              --title "RPCS3 iOS v0.12 - PUP picker + startup fix 5" \
               --notes "$NOTES"
           fi
